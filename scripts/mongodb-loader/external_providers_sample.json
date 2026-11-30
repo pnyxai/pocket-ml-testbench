@@ -1,0 +1,18 @@
+[
+  {
+    "provider_key": "some_provider",
+    "active": true,
+    "endpoint_base_url": "https://some.provider.com",
+    "auth_type": "bearer",
+    "name": "OpenAI",
+    "key_id": "60c29f1a5b5b2c00f1b2d3e4"
+  },
+  {
+    "provider_key": "another_provider",
+    "active": false,
+    "endpoint_base_url": "https://another.provider.com",
+    "auth_type": "oauth",
+    "name": "GenericAI",
+    "key_id": null
+  }
+]

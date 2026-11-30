@@ -241,12 +241,81 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 		// -------------------------------------------------------------------------
 		// EXTERNAL
 		// -------------------------------------------------------------------------
-		// Send and external relay using the provided config for this supplier
+		// Resolve the external supplier from the database collections instead of
+		// static config.
 
-		// Retrieve supplier data
-		supplierData, ok := aCtx.App.ExternalSuppliers[params.SupplierAddress]
+		// Strip the "external_" prefix to obtain the model_key.
+		modelKey := strings.TrimPrefix(params.SupplierAddress, types.ExternalSupplierIdentifier)
+
+		// 1. Resolve the model document from external_models (external DB).
+		modelsColl := aCtx.App.ExternalMongoDb.GetCollection(types.ExternalModelsCollection)
+		var modelDoc types.ExternalModelDoc
+		modelCtx, modelCancel := context.WithTimeout(ctx, 20*time.Second)
+		defer modelCancel()
+		modelErr := modelsColl.FindOne(modelCtx, bson.M{"model_key": modelKey}).Decode(&modelDoc)
+		if modelErr != nil {
+			err = temporal.NewApplicationErrorWithCause(
+				fmt.Sprintf("cannot resolve external model %q from external_models", modelKey),
+				"BadParams", modelErr, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
+		}
+		if modelDoc.ActiveProvider == "" {
+			err = temporal.NewNonRetryableApplicationError(
+				fmt.Sprintf("external model %q has no active_provider set", modelKey),
+				"BadParams", nil, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
+		}
+
+		// 2. Resolve the active provider document from external_providers (external DB).
+		providersColl := aCtx.App.ExternalMongoDb.GetCollection(types.ExternalProvidersCollection)
+		var providerDoc types.ExternalProviderDoc
+		providerCtx, providerCancel := context.WithTimeout(ctx, 20*time.Second)
+		defer providerCancel()
+		providerErr := providersColl.FindOne(providerCtx, bson.M{"provider_key": modelDoc.ActiveProvider}).Decode(&providerDoc)
+		if providerErr != nil {
+			err = temporal.NewApplicationErrorWithCause(
+				fmt.Sprintf("cannot resolve external provider %q from external_providers", modelDoc.ActiveProvider),
+				"BadParams", providerErr, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
+		}
+		if !providerDoc.Active {
+			err = temporal.NewNonRetryableApplicationError(
+				fmt.Sprintf("external provider %q is not active", modelDoc.ActiveProvider),
+				"BadParams", nil, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
+		}
+
+		// 3. Resolve the provider key from the separate keys database.
+		if providerDoc.KeyID == nil {
+			err = temporal.NewNonRetryableApplicationError(
+				fmt.Sprintf("external provider %q has no key_id", modelDoc.ActiveProvider),
+				"BadParams", nil, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
+		}
+		keysColl := aCtx.App.KeysMongodb.GetCollection(types.ProviderKeysCollection)
+		var keyDoc types.ProviderKeyDoc
+		keyCtx, keyCancel := context.WithTimeout(ctx, 20*time.Second)
+		defer keyCancel()
+		keyErr := keysColl.FindOne(keyCtx, bson.M{"_id": *providerDoc.KeyID}).Decode(&keyDoc)
+		if keyErr != nil {
+			err = temporal.NewApplicationErrorWithCause(
+				fmt.Sprintf("cannot resolve provider key %v from provider_keys", providerDoc.KeyID),
+				"BadParams", keyErr, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
+		}
+
+		// 4. Pick the model-specific entry for the active provider.
+		providerModel, ok := modelDoc.Providers[modelDoc.ActiveProvider]
 		if !ok {
-			err = temporal.NewApplicationErrorWithCause("cannot retrieve external supplier data", "BadParams", nil, params.SupplierAddress)
+			err = temporal.NewNonRetryableApplicationError(
+				fmt.Sprintf("model %q has no provider entry for active provider %q", modelKey, modelDoc.ActiveProvider),
+				"BadParams", nil, params.SupplierAddress)
 			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
 			return
 		}
@@ -260,23 +329,8 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 			response.Error = fmt.Sprintf("cannot unmarshal prompt data: %v", err)
 			return
 		}
-		modPromptData["model"] = supplierData.ModelName
-		if supplierData.ServiceTier != "" {
-			// Add service tier field
-			modPromptData["service_tier"] = supplierData.ServiceTier
-		}
-		if supplierData.TemperatureOverride >= 0 {
-			// Override temperature
-			modPromptData["temperature"] = supplierData.TemperatureOverride
-		}
-		if supplierData.NoStop != false {
-			// Remove stop
-			delete(modPromptData, "stop")
-		}
-		if supplierData.NoSeed != false {
-			// Remove seed
-			delete(modPromptData, "seed")
-		}
+		modPromptData["model"] = providerModel.ModelName
+
 		// Encode back
 		modPromptDataBytes, e := json.Marshal(modPromptData)
 		if e != nil {
@@ -288,12 +342,9 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 		}
 		l.Debug("Sending modified external request", "request", string(modPromptDataBytes))
 
-		// Define the endpoint with the target path
-		if supplierData.CustomApiPath != "" {
-			// Replace API path
-			prompt.Task.RequesterArgs.Path = strings.Replace(prompt.Task.RequesterArgs.Path, "v1", supplierData.CustomApiPath, 1)
-		}
-		endURL := params.TargetEndpoint.Url + prompt.Task.RequesterArgs.Path
+		// Define the endpoint with the target path. The external_providers
+		// collection supplies the base url, the prompt supplies the path.
+		endURL := strings.TrimRight(providerDoc.EndpointBaseURL, "/") + "/" + strings.TrimLeft(prompt.Task.RequesterArgs.Path, "/")
 
 		// Create a new request with the url, method and body
 		newReq, e := http.NewRequest(prompt.Task.RequesterArgs.Method, endURL, bytes.NewBuffer(modPromptDataBytes))
@@ -304,11 +355,20 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 			response.Error = fmt.Sprintf("cannot create new http request for external provider: %v", err)
 			return
 		}
-		// Add the needed headers
+		// Add the needed headers. The auth format is driven by the provider's
+		// auth_type; today only "bearer" is supported.
 		newReq.Header.Set("Content-Type", "application/json")
-		for headerName, headerContent := range supplierData.Headers {
-			newReq.Header.Set(headerName, headerContent)
+		switch providerDoc.AuthType {
+		case "bearer":
+			newReq.Header.Set("Authorization", "Bearer "+keyDoc.Key)
+		default:
+			err = temporal.NewNonRetryableApplicationError(
+				fmt.Sprintf("unsupported auth_type %q for external provider %q", providerDoc.AuthType, modelDoc.ActiveProvider),
+				"BadParams", nil, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
 		}
+
 		// Do the relay
 		startTime := time.Now()
 		resp, e := aCtx.App.ExternalHttpClient.Do(newReq)

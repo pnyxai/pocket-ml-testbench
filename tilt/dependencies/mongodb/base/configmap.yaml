@@ -76,3 +76,25 @@ data:
     db.createCollection('tracked_task_samples');
 
     db.createCollection('tracked_taxonomies');
+
+    // External models/providers database. The Go apps resolve external
+    // suppliers from here (external_mongodb_uri); the apps also create these
+    // collections on startup, so the try/catch keeps this Job idempotent.
+    try {
+        db = db.getSiblingDB('pocket-ml-external');
+        db.createCollection('external_models');
+        db.external_models.createIndex({model_key: 1}, {unique: true});
+        db.createCollection('external_providers');
+        db.external_providers.createIndex({provider_key: 1}, {unique: true});
+    } catch (err) {
+        print('external db init skipped/errored: ', err);
+    }
+
+    // Provider keys database (separate, holds the API keys referenced by
+    // external_providers.key_id; keys_mongodb_uri). _id index is implicit.
+    try {
+        db = db.getSiblingDB('provider-keys');
+        db.createCollection('provider_keys');
+    } catch (err) {
+        print('keys db init skipped/errored: ', err);
+    }

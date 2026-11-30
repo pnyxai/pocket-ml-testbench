@@ -1,0 +1,17 @@
+[
+  {
+    "model_key": "gpt-5.2",
+    "time_between_relays": 41.0,
+    "active_provider": "some_provider",
+    "providers": {
+      "some_provider": {
+        "model_name": "openai/gpt-5.2",
+        "max_model_len": 400000
+      },
+      "another_provider": {
+        "model_name": "gpt-5.2",
+        "max_model_len": 400000
+      }
+    }
+  }
+]

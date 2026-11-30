@@ -13,11 +13,11 @@ import (
 	"requester/activities"
 	"requester/types"
 	"requester/workflows"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
+	"go.mongodb.org/mongo-driver/bson"
 	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 	"google.golang.org/grpc"
@@ -72,22 +72,40 @@ func Initialize() *types.App {
 	// initialize logger
 	l := InitLogger(cfg)
 
-	// Check external suppliers
-	for extAddr, _ := range cfg.ExternalSuppliers {
-		// Check if external supplier name is valid
-		if !strings.HasPrefix(extAddr, types.ExternalSupplierIdentifier) {
-			err := fmt.Errorf("Invalid external supplier name")
-			l.Fatal().Err(err).Str("extAddr", extAddr)
-		}
-	}
-
-	// initialize mongodb
+	// initialize mongodb (main application database)
 	m := mongodb.NewClient(cfg.MongodbUri, []string{
 		types.TaskCollection,
 		types.InstanceCollection,
 		types.PromptsCollection,
 		types.ResponseCollection,
 	}, l)
+
+	// Separate client for the external models/providers database (a different
+	// database from the main app DB).
+	if cfg.ExternalMongodbUri == "" {
+		l.Fatal().Msg("external_mongodb_uri is required to load external models/providers")
+	}
+	externalMongoDb := mongodb.NewClient(cfg.ExternalMongodbUri, []string{
+		types.ExternalModelsCollection,
+		types.ExternalProvidersCollection,
+	}, l)
+
+	// Separate client for the provider keys database (a different database from
+	// both the main app DB and the external models/providers DB).
+	if cfg.KeysMongodbUri == "" {
+		l.Fatal().Msg("keys_mongodb_uri is required to load provider keys")
+	}
+	keysMongoDb := mongodb.NewClient(cfg.KeysMongodbUri, []string{
+		types.ProviderKeysCollection,
+	}, l)
+
+	// Cache the active external models at startup. The manager decides which
+	// models are active (those with a non-empty active_provider); the requester
+	// caches the list so the workflow does not need to touch the DB.
+	externalModels, err := loadActiveExternalModels(externalMongoDb, l)
+	if err != nil {
+		l.Fatal().Err(err).Msg("failed to load active external models")
+	}
 
 	// Create the Pocket Network client
 	nodeConfig := pocket.FullNodeConfig{
@@ -132,12 +150,13 @@ func Initialize() *types.App {
 		Msg("Successfully connected to Temporal Server")
 
 	ac := &types.App{
-		Logger:            l,
-		Config:            cfg,
-		PocketClient:      PocketClient,
-		Mongodb:           m,
-		TemporalClient:    temporalClient,
-		ExternalSuppliers: cfg.ExternalSuppliers,
+		Logger:          l,
+		Config:          cfg,
+		PocketClient:    PocketClient,
+		Mongodb:         m,
+		ExternalMongoDb: externalMongoDb,
+		KeysMongodb:     keysMongoDb,
+		TemporalClient:  temporalClient,
 		ExternalHttpClient: &http.Client{
 			Timeout: time.Second * 6000,
 		},
@@ -146,6 +165,10 @@ func Initialize() *types.App {
 	// set this to workflows and activities to avoid use of context.Context
 	workflows.SetAppConfig(ac)
 	activities.SetAppConfig(ac)
+
+	// Seed and periodically refresh the active external models cache.
+	ac.SetExternalModels(externalModels)
+	startExternalModelsRefresh(externalMongoDb, ac, l)
 
 	return ac
 }
@@ -233,10 +256,66 @@ func LoadConfigFile() *types.Config {
 	if err != nil {
 		log.Fatal().Err(err).Str("Path", configFilePath).Msg("cannot read config file")
 	}
+	// Stale config guard: the external suppliers used to be configured in the
+	// file via "external_suppliers". That field is gone; a leftover entry must
+	// fail startup loudly rather than be silently ignored.
+	var rawConfig map[string]json.RawMessage
+	if err := json.Unmarshal(b, &rawConfig); err != nil {
+		log.Fatal().Err(err).Str("Path", configFilePath).Msg("cannot read config file into json")
+	}
+	if _, stale := rawConfig["external_suppliers"]; stale {
+		log.Fatal().Str("Path", configFilePath).Msg("stale 'external_suppliers' key found in config; external models/providers are now managed in the database")
+	}
+
 	err = json.Unmarshal(b, &c)
 	if err != nil {
 		log.Fatal().Err(err).Str("Path", configFilePath).Msg("cannot read config file into json")
 	}
 
 	return &c
+}
+
+// loadActiveExternalModels returns every document in external_models that has a
+// non-empty active_provider, i.e. the models the manager currently wants
+// relayed.
+func loadActiveExternalModels(m mongodb.MongoDb, l *zerolog.Logger) ([]types.ExternalModelDoc, error) {
+	coll := m.GetCollection(types.ExternalModelsCollection)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cursor, err := coll.Find(ctx, bson.M{"active_provider": bson.M{"$ne": ""}})
+	if err != nil {
+		return nil, err
+	}
+	defer cursor.Close(ctx)
+	var docs []types.ExternalModelDoc
+	if err := cursor.All(ctx, &docs); err != nil {
+		return nil, err
+	}
+	l.Info().Int("count", len(docs)).Msg("loaded active external models")
+	return docs, nil
+}
+
+// startExternalModelsRefresh launches a background goroutine to periodically
+// refresh the active external models cache from the database.
+func startExternalModelsRefresh(externalMongoDb mongodb.MongoDb, ac *types.App, l *zerolog.Logger) {
+	interval := types.DefaultExternalModelsRefreshInterval
+	if ac.Config.ExternalModelsRefreshInterval > 0 {
+		interval = ac.Config.ExternalModelsRefreshInterval
+	}
+
+	go func() {
+		ticker := time.NewTicker(time.Duration(interval) * time.Second)
+		defer ticker.Stop()
+		l.Info().Int("interval_seconds", interval).Msg("starting external model refresh ticker")
+
+		for range ticker.C {
+			models, err := loadActiveExternalModels(externalMongoDb, l)
+			if err != nil {
+				l.Error().Err(err).Msg("failed to refresh external models")
+				continue
+			}
+			ac.SetExternalModels(models)
+			l.Info().Int("count", len(models)).Msg("refreshed active external models")
+		}
+	}()
 }
