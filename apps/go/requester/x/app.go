@@ -99,12 +99,12 @@ func Initialize() *types.App {
 		types.ProviderKeysCollection,
 	}, l)
 
-	// Cache the active external models at startup. The manager decides which
-	// models are active (those with a non-empty active_provider); the requester
-	// caches the list so the workflow does not need to touch the DB.
-	externalModels, err := loadActiveExternalModels(externalMongoDb, l)
+	// Cache the active external model/provider bindings at startup. The manager
+	// decides which models are active; the requester refreshes the resolved
+	// bindings so relays do not query model/provider metadata per request.
+	externalBindings, err := loadExternalBindings(externalMongoDb, l)
 	if err != nil {
-		l.Fatal().Err(err).Msg("failed to load active external models")
+		l.Fatal().Err(err).Msg("failed to load external bindings")
 	}
 
 	// Create the Pocket Network client
@@ -166,9 +166,9 @@ func Initialize() *types.App {
 	workflows.SetAppConfig(ac)
 	activities.SetAppConfig(ac)
 
-	// Seed and periodically refresh the active external models cache.
-	ac.SetExternalModels(externalModels)
-	startExternalModelsRefresh(externalMongoDb, ac, l)
+	// Seed and periodically refresh the external bindings cache.
+	ac.SetExternalBindings(externalBindings)
+	startExternalBindingsRefresh(externalMongoDb, ac, l)
 
 	return ac
 }
@@ -275,29 +275,76 @@ func LoadConfigFile() *types.Config {
 	return &c
 }
 
-// loadActiveExternalModels returns every document in external_models that has a
-// non-empty active_provider, i.e. the models the manager currently wants
-// relayed.
-func loadActiveExternalModels(m mongodb.MongoDb, l *zerolog.Logger) ([]types.ExternalModelDoc, error) {
-	coll := m.GetCollection(types.ExternalModelsCollection)
+// loadExternalBindings returns active model/provider metadata joined by the
+// model's active provider. Provider secrets are intentionally not loaded.
+func loadExternalBindings(m mongodb.MongoDb, l *zerolog.Logger) (map[string]types.ExternalBinding, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cursor, err := coll.Find(ctx, bson.M{"active_provider": bson.M{"$ne": ""}})
+
+	modelsCursor, err := m.GetCollection(types.ExternalModelsCollection).Find(ctx, bson.M{"active_provider": bson.M{"$ne": ""}})
 	if err != nil {
 		return nil, err
 	}
-	defer cursor.Close(ctx)
-	var docs []types.ExternalModelDoc
-	if err := cursor.All(ctx, &docs); err != nil {
+	defer modelsCursor.Close(ctx)
+	var models []types.ExternalModelDoc
+	if err := modelsCursor.All(ctx, &models); err != nil {
 		return nil, err
 	}
-	l.Info().Int("count", len(docs)).Msg("loaded active external models")
-	return docs, nil
+
+	providerKeys := make([]string, 0, len(models))
+	for _, model := range models {
+		providerKeys = append(providerKeys, model.ActiveProvider)
+	}
+
+	bindings := make(map[string]types.ExternalBinding, len(models))
+	if len(providerKeys) == 0 {
+		return bindings, nil
+	}
+
+	providersCursor, err := m.GetCollection(types.ExternalProvidersCollection).Find(ctx, bson.M{"provider_key": bson.M{"$in": providerKeys}})
+	if err != nil {
+		return nil, err
+	}
+	defer providersCursor.Close(ctx)
+	var providers []types.ExternalProviderDoc
+	if err := providersCursor.All(ctx, &providers); err != nil {
+		return nil, err
+	}
+
+	providersByKey := make(map[string]types.ExternalProviderDoc, len(providers))
+	for _, provider := range providers {
+		providersByKey[provider.ProviderKey] = provider
+	}
+
+	for _, model := range models {
+		provider, ok := providersByKey[model.ActiveProvider]
+		if !ok || !provider.Active || provider.KeyID == nil {
+			continue
+		}
+		providerModel, ok := model.Providers[model.ActiveProvider]
+		if !ok {
+			continue
+		}
+		supplierAddress := types.ExternalSupplierIdentifier + model.ModelKey
+		bindings[supplierAddress] = types.ExternalBinding{
+			SupplierAddress:   supplierAddress,
+			ModelKey:          model.ModelKey,
+			ProviderKey:       provider.ProviderKey,
+			ModelName:         providerModel.ModelName,
+			EndpointBaseURL:   provider.EndpointBaseURL,
+			AuthType:          provider.AuthType,
+			TimeBetweenRelays: model.TimeBetweenRelays,
+			KeyID:             provider.KeyID,
+		}
+	}
+
+	l.Info().Int("count", len(bindings)).Msg("loaded external bindings")
+	return bindings, nil
 }
 
-// startExternalModelsRefresh launches a background goroutine to periodically
-// refresh the active external models cache from the database.
-func startExternalModelsRefresh(externalMongoDb mongodb.MongoDb, ac *types.App, l *zerolog.Logger) {
+// startExternalBindingsRefresh launches a background goroutine to periodically
+// refresh the active external model/provider bindings cache.
+func startExternalBindingsRefresh(externalMongoDb mongodb.MongoDb, ac *types.App, l *zerolog.Logger) {
 	interval := types.DefaultExternalModelsRefreshInterval
 	if ac.Config.ExternalModelsRefreshInterval > 0 {
 		interval = ac.Config.ExternalModelsRefreshInterval
@@ -306,16 +353,15 @@ func startExternalModelsRefresh(externalMongoDb mongodb.MongoDb, ac *types.App, 
 	go func() {
 		ticker := time.NewTicker(time.Duration(interval) * time.Second)
 		defer ticker.Stop()
-		l.Info().Int("interval_seconds", interval).Msg("starting external model refresh ticker")
+		l.Info().Int("interval_seconds", interval).Msg("starting external binding refresh ticker")
 
 		for range ticker.C {
-			models, err := loadActiveExternalModels(externalMongoDb, l)
+			bindings, err := loadExternalBindings(externalMongoDb, l)
 			if err != nil {
-				l.Error().Err(err).Msg("failed to refresh external models")
+				l.Error().Err(err).Msg("failed to refresh external bindings")
 				continue
 			}
-			ac.SetExternalModels(models)
-			l.Info().Int("count", len(models)).Msg("refreshed active external models")
+			ac.SetExternalBindings(bindings)
 		}
 	}()
 }

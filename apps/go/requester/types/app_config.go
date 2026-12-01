@@ -20,21 +20,18 @@ type App struct {
 	Mongodb            mongodb.MongoDb
 	ExternalMongoDb    mongodb.MongoDb
 	KeysMongodb        mongodb.MongoDb
-	externalModels     atomic.Pointer[[]ExternalModelDoc]
+	externalBindings   atomic.Pointer[map[string]ExternalBinding]
 	ExternalHttpClient *http.Client
 }
 
-// GetExternalModels returns a snapshot of the currently active external models.
-// It is safe for concurrent use by Temporal workflows and the refresh ticker.
-func (a *App) GetExternalModels() []ExternalModelDoc {
-	p := a.externalModels.Load()
+func (a *App) GetExternalBindings() map[string]ExternalBinding {
+	p := a.externalBindings.Load()
 	if p == nil {
 		return nil
 	}
 	return *p
 }
 
-// SetExternalModels atomically replaces the cached active external models.
-func (a *App) SetExternalModels(models []ExternalModelDoc) {
-	a.externalModels.Store(&models)
+func (a *App) SetExternalBindings(bindings map[string]ExternalBinding) {
+	a.externalBindings.Store(&bindings)
 }

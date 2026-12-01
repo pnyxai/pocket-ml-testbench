@@ -296,11 +296,10 @@ type Config struct {
 	// advertise several, and the one we pick decides both the endpoint URL and
 	// the `Rpc-Type` header the relay miner routes on. A service with no entry
 	// falls back to pocket.DefaultRPCType.
-	Services       map[string]pocket.ServiceConfig `json:"pocket_services"`
-	Relay          *RelayConfig                    `json:"relay"`
-	LogLevel       string                          `json:"log_level"`
-	Temporal       *TemporalConfig                 `json:"temporal"`
-	ExternalModels []ExternalModelDoc              `json:"-"`
+	Services map[string]pocket.ServiceConfig `json:"pocket_services"`
+	Relay    *RelayConfig                    `json:"relay"`
+	LogLevel string                          `json:"log_level"`
+	Temporal *TemporalConfig                 `json:"temporal"`
 }
 
 // DefaultExternalModelsRefreshInterval is how often the active external models

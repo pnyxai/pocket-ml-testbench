@@ -34,3 +34,22 @@ type ProviderKeyDoc struct {
 	ID  primitive.ObjectID `bson:"_id" json:"_id"`
 	Key string             `bson:"key" json:"key"`
 }
+
+// ExternalBinding is the pre-resolved, non-secret metadata needed to relay to
+// an external supplier. The model and provider details are refreshed into a
+// process-level cache so the relayer activity can do a local lookup instead of
+// querying the database for every relay.
+//
+// The provider key (the actual secret) is intentionally excluded. Only its
+// KeyID is included, so the relayer activity can fetch the secret from the keys
+// database at relay time without it ever being written to workflow history.
+type ExternalBinding struct {
+	SupplierAddress   string              `json:"supplier_address"`
+	ModelKey          string              `json:"model_key"`
+	ProviderKey       string              `json:"provider_key"`
+	ModelName         string              `json:"model_name"`
+	EndpointBaseURL   string              `json:"endpoint_base_url"`
+	AuthType          string              `json:"auth_type"`
+	TimeBetweenRelays float64             `json:"time_between_relays"`
+	KeyID             *primitive.ObjectID `json:"key_id,omitempty"`
+}

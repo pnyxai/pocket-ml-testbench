@@ -239,7 +239,6 @@ type Config struct {
 	// reachable. A service with no entry falls back to
 	// pocket.DefaultRPCType.
 	Services               map[string]pocket.ServiceConfig `json:"pocket_services"`
-	ExternalModels         []ExternalModelDoc              `json:"-"`
 	TrackSuccessfulSamples bool                            `json:"track_successful_samples"`
 }
 

@@ -149,29 +149,23 @@ func (wCtx *Ctx) Requester(ctx workflow.Context, params RequesterParams) (r *Req
 		}
 
 	} else {
-		// This is a workflow for external services. The active models are read
-		// from the cached external_models collection (populated at startup),
-		// identified by "external_<model_key>". The endpoint/key are resolved
-		// later, inside the Relayer activity, from the provider collections.
+		// This is a workflow for external services. The process-level cache is
+		// refreshed by the requester and contains the active model/provider
+		// metadata needed to enumerate suppliers.
 		suppliers = make(map[string]pocket.Endpoint)
-		for _, model := range wCtx.App.GetExternalModels() {
-			if model.ActiveProvider == "" {
-				// Skip models that are not currently backed by an active provider.
-				continue
-			}
-			thisAddr := types.ExternalSupplierIdentifier + model.ModelKey
-			suppliers[thisAddr] = pocket.Endpoint{
+		for supplierAddr, binding := range wCtx.App.GetExternalBindings() {
+			suppliers[supplierAddr] = pocket.Endpoint{
 				// This supplier name
-				Supplier: thisAddr,
-				// The endpoint is resolved in the Relayer activity; this is a
-				// placeholder so the map shape stays consistent.
+				Supplier: supplierAddr,
+				// The endpoint is resolved from the binding inside the Relayer
+				// activity; this is a placeholder so the map shape stays consistent.
 				Url: "",
 			}
 			// Set time between relays
-			if model.TimeBetweenRelays > 0 {
-				suppliersTimeBetweenRelays[thisAddr] = model.TimeBetweenRelays
+			if binding.TimeBetweenRelays > 0 {
+				suppliersTimeBetweenRelays[supplierAddr] = binding.TimeBetweenRelays
 			} else {
-				suppliersTimeBetweenRelays[thisAddr] = wCtx.App.Config.Relay.TimeBetweenRelays
+				suppliersTimeBetweenRelays[supplierAddr] = wCtx.App.Config.Relay.TimeBetweenRelays
 			}
 		}
 
