@@ -1,5 +1,6 @@
 {
   "mongodb_uri": "mongodb://127.0.0.1:27017/pocket-ml-testbench?replicaSet=devRs",
+  "external_mongodb_uri": "mongodb://<MONGO-HOST>:27017/pocket-ml-external",
   "pocket_apps": {
     "<app addresss>": "<app private key hex>",
     "<app addresss>": "<app private key hex>",
@@ -79,6 +80,5 @@
       "trigger_minimum": {"any" : "0", "tokenizer" : "1", "config" : "1", "identity" : "1"},
       "taxonomy_dependency": {"any" : ["none:none:none:none"]}
     }
-  },
-  "external_suppliers" : ["external_some_name"]
+  }
 }

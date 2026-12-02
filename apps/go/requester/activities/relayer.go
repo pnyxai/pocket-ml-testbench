@@ -241,12 +241,35 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 		// -------------------------------------------------------------------------
 		// EXTERNAL
 		// -------------------------------------------------------------------------
-		// Send and external relay using the provided config for this supplier
-
-		// Retrieve supplier data
-		supplierData, ok := aCtx.App.ExternalSuppliers[params.SupplierAddress]
+		// The model and provider metadata are pre-resolved in the process cache.
+		bindings := aCtx.App.GetExternalBindings()
+		binding, ok := bindings[params.SupplierAddress]
 		if !ok {
-			err = temporal.NewApplicationErrorWithCause("cannot retrieve external supplier data", "BadParams", nil, params.SupplierAddress)
+			err = temporal.NewNonRetryableApplicationError(
+				fmt.Sprintf("external supplier %q has no pre-resolved binding", params.SupplierAddress),
+				"BadParams", nil, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
+		}
+
+		// 1. Resolve the provider key from the separate keys database. The
+		// binding carries the key id but not the secret itself.
+		if binding.KeyID == nil {
+			err = temporal.NewNonRetryableApplicationError(
+				fmt.Sprintf("external provider %q has no key_id", binding.ProviderKey),
+				"BadParams", nil, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
+		}
+		keysColl := aCtx.App.KeysMongodb.GetCollection(types.ProviderKeysCollection)
+		var keyDoc types.ProviderKeyDoc
+		keyCtx, keyCancel := context.WithTimeout(ctx, 20*time.Second)
+		defer keyCancel()
+		keyErr := keysColl.FindOne(keyCtx, bson.M{"_id": *binding.KeyID}).Decode(&keyDoc)
+		if keyErr != nil {
+			err = temporal.NewApplicationErrorWithCause(
+				fmt.Sprintf("cannot resolve provider key %v from provider_keys", binding.KeyID),
+				"BadParams", keyErr, params.SupplierAddress)
 			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
 			return
 		}
@@ -260,23 +283,8 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 			response.Error = fmt.Sprintf("cannot unmarshal prompt data: %v", err)
 			return
 		}
-		modPromptData["model"] = supplierData.ModelName
-		if supplierData.ServiceTier != "" {
-			// Add service tier field
-			modPromptData["service_tier"] = supplierData.ServiceTier
-		}
-		if supplierData.TemperatureOverride >= 0 {
-			// Override temperature
-			modPromptData["temperature"] = supplierData.TemperatureOverride
-		}
-		if supplierData.NoStop != false {
-			// Remove stop
-			delete(modPromptData, "stop")
-		}
-		if supplierData.NoSeed != false {
-			// Remove seed
-			delete(modPromptData, "seed")
-		}
+		modPromptData["model"] = binding.ModelName
+
 		// Encode back
 		modPromptDataBytes, e := json.Marshal(modPromptData)
 		if e != nil {
@@ -288,12 +296,9 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 		}
 		l.Debug("Sending modified external request", "request", string(modPromptDataBytes))
 
-		// Define the endpoint with the target path
-		if supplierData.CustomApiPath != "" {
-			// Replace API path
-			prompt.Task.RequesterArgs.Path = strings.Replace(prompt.Task.RequesterArgs.Path, "v1", supplierData.CustomApiPath, 1)
-		}
-		endURL := params.TargetEndpoint.Url + prompt.Task.RequesterArgs.Path
+		// Define the endpoint with the target path. The pre-resolved binding
+		// supplies the base url, the prompt supplies the path.
+		endURL := strings.TrimRight(binding.EndpointBaseURL, "/") + "/" + strings.TrimLeft(prompt.Task.RequesterArgs.Path, "/")
 
 		// Create a new request with the url, method and body
 		newReq, e := http.NewRequest(prompt.Task.RequesterArgs.Method, endURL, bytes.NewBuffer(modPromptDataBytes))
@@ -304,11 +309,20 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 			response.Error = fmt.Sprintf("cannot create new http request for external provider: %v", err)
 			return
 		}
-		// Add the needed headers
+		// Add the needed headers. The auth format is driven by the provider's
+		// auth_type; today only "bearer" is supported.
 		newReq.Header.Set("Content-Type", "application/json")
-		for headerName, headerContent := range supplierData.Headers {
-			newReq.Header.Set(headerName, headerContent)
+		switch binding.AuthType {
+		case "bearer":
+			newReq.Header.Set("Authorization", "Bearer "+keyDoc.Key)
+		default:
+			err = temporal.NewNonRetryableApplicationError(
+				fmt.Sprintf("unsupported auth_type %q for external provider %q", binding.AuthType, binding.ProviderKey),
+				"BadParams", nil, params.SupplierAddress)
+			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
+			return
 		}
+
 		// Do the relay
 		startTime := time.Now()
 		resp, e := aCtx.App.ExternalHttpClient.Do(newReq)

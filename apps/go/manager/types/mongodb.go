@@ -13,6 +13,7 @@ var (
 	ResponsesCollection         = "responses"
 	SuppliersCollection         = "suppliers"
 	ResultsCollection           = "results"
+	ExternalModelsCollection    = "external_models"
 	NumericalTaskCollection     = "buffers_numerical"
 	SignaturesTaskCollection    = "buffers_signatures"
 	TaxonomySummariesCollection = "taxonomy_summaries"

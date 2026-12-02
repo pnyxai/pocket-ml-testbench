@@ -223,23 +223,28 @@ type TemporalConfig struct {
 }
 
 type Config struct {
-	MongodbUri string                     `json:"mongodb_uri"`
-	Frameworks map[string]FrameworkConfig `json:"frameworks"`
-	LogLevel   string                     `json:"log_level"`
-	Temporal   *TemporalConfig            `json:"temporal"`
-	DevelopCfg *DevelopConfig             `json:"develop"`
-	PocketRpc  string                     `json:"pocket_rpc_url"`
-	PocketGrpc pocket.GRPCConfig          `json:"pocket_grpc_config"`
-	Apps       map[string]string          `json:"pocket_apps"`
+	MongodbUri                    string                     `json:"mongodb_uri"`
+	ExternalMongodbUri            string                     `json:"external_mongodb_uri"`
+	ExternalModelsRefreshInterval int                        `json:"external_models_refresh_interval"`
+	Frameworks                    map[string]FrameworkConfig `json:"frameworks"`
+	LogLevel                      string                     `json:"log_level"`
+	Temporal                      *TemporalConfig            `json:"temporal"`
+	DevelopCfg                    *DevelopConfig             `json:"develop"`
+	PocketRpc                     string                     `json:"pocket_rpc_url"`
+	PocketGrpc                    pocket.GRPCConfig          `json:"pocket_grpc_config"`
+	Apps                          map[string]string          `json:"pocket_apps"`
 	// Services holds the per-service settings, keyed by service ID. Today that
 	// is the transport (rpc_type) the service is relayed over: a supplier can
 	// advertise several, and the one we pick decides which of its endpoints is
 	// reachable. A service with no entry falls back to
 	// pocket.DefaultRPCType.
 	Services               map[string]pocket.ServiceConfig `json:"pocket_services"`
-	ExternalSuppliers      []string                        `json:"external_suppliers"`
 	TrackSuccessfulSamples bool                            `json:"track_successful_samples"`
 }
+
+// DefaultExternalModelsRefreshInterval is how often the active external models
+// cache is reloaded from the database when no explicit interval is configured.
+const DefaultExternalModelsRefreshInterval = 60
 
 type FrameworkConfig struct {
 	TasksTypes         map[string]string   `json:"task_types"`

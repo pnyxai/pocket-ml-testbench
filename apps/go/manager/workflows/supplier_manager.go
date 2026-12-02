@@ -66,11 +66,17 @@ func (wCtx *Ctx) SupplierManager(ctx workflow.Context, params types.SupplierMana
 		currBlockData = pocketNetworkData.Block
 
 	} else {
-		// This is an external service manage call, just read the config
-		suppliers = make([]types.SupplierData, 0, len(wCtx.App.ExternalSuppliers))
-		for _, thisAddr := range wCtx.App.ExternalSuppliers {
+		// This is an external service manage call. The active models are read
+		// from the cached external_models collection (populated at startup),
+		// identified by "external_<model_key>".
+		suppliers = make([]types.SupplierData, 0, len(wCtx.App.GetExternalModels()))
+		for _, model := range wCtx.App.GetExternalModels() {
+			if model.ActiveProvider == "" {
+				// Skip models that are not currently backed by an active provider.
+				continue
+			}
 			suppliers = append(suppliers, types.SupplierData{
-				Address: thisAddr,
+				Address: types.ExternalSupplierIdentifier + model.ModelKey,
 				Service: types.ExternalServiceName,
 			})
 		}

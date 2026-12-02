@@ -1,0 +1,4 @@
+*.json
+!*_sample.json
+.venv/
+__pycache__/

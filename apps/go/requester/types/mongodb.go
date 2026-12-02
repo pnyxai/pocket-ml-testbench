@@ -13,10 +13,13 @@ import (
 )
 
 var (
-	TaskCollection     = "tasks"
-	InstanceCollection = "instances"
-	PromptsCollection  = "prompts"
-	ResponseCollection = "responses"
+	TaskCollection              = "tasks"
+	InstanceCollection          = "instances"
+	PromptsCollection           = "prompts"
+	ResponseCollection          = "responses"
+	ExternalModelsCollection    = "external_models"
+	ExternalProvidersCollection = "external_providers"
+	ProviderKeysCollection      = "provider_keys"
 )
 
 type RequesterArgs struct {

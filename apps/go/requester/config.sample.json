@@ -25,6 +25,8 @@
     "max_relay_timeout": 1800
   },
   "log_level": "debug",
+  "keys_mongodb_uri": "mongodb://<MONGO-HOST>:27017/provider-keys",
+  "external_mongodb_uri": "mongodb://<MONGO-HOST>:27017/pocket-ml-external",
   "temporal": {
     "host": "localhost",
     "port": 7233,
@@ -40,15 +42,6 @@
     "evaluator": {
       "workflow_name": "evaluator",
       "task_queue": "evaluator"
-    }
-  },
-  "external_suppliers" : {
-    "external_some_name" : {
-      "endpoint" : "https://some.endpoint",
-      "headers" : {
-        "authorization" : "some string",
-        "random" : "header data"
-      }
     }
   }
 }

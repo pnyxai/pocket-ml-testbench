@@ -149,23 +149,24 @@ func (wCtx *Ctx) Requester(ctx workflow.Context, params RequesterParams) (r *Req
 		}
 
 	} else {
-		// This is a workflow for external services, get the list from the
-		// configuration
+		// This is a workflow for external services. The process-level cache is
+		// refreshed by the requester and contains the active model/provider
+		// metadata needed to enumerate suppliers.
 		suppliers = make(map[string]pocket.Endpoint)
-		for thisAddr, thisData := range wCtx.App.ExternalSuppliers {
-			suppliers[thisAddr] = pocket.Endpoint{
+		for supplierAddr, binding := range wCtx.App.GetExternalBindings() {
+			suppliers[supplierAddr] = pocket.Endpoint{
 				// This supplier name
-				Supplier: thisAddr,
-				// The endpoint, we add it here to avoid reading this again later
-				Url: thisData.Endpoint,
+				Supplier: supplierAddr,
+				// The endpoint is resolved from the binding inside the Relayer
+				// activity; this is a placeholder so the map shape stays consistent.
+				Url: "",
 			}
 			// Set time between relays
-			if thisData.TimeBetweenRelays > 0 {
-				suppliersTimeBetweenRelays[thisAddr] = thisData.TimeBetweenRelays
+			if binding.TimeBetweenRelays > 0 {
+				suppliersTimeBetweenRelays[supplierAddr] = binding.TimeBetweenRelays
 			} else {
-				suppliersTimeBetweenRelays[thisAddr] = wCtx.App.Config.Relay.TimeBetweenRelays
+				suppliersTimeBetweenRelays[supplierAddr] = wCtx.App.Config.Relay.TimeBetweenRelays
 			}
-
 		}
 
 		// This is a placeholder to go through the task search. External
