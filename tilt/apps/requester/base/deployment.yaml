@@ -14,6 +14,7 @@ spec:
       labels:
         app: requester
     spec:
+      serviceAccountName: ml-testbench
       volumes:
         - name: configuration-files
           secret:
@@ -24,6 +25,10 @@ spec:
           env:
             - name: CONFIG_PATH
               value: "/home/app/configs/config.json"
+            - name: BAO_ADDR
+              value: "http://openbao:8200"
+            - name: BAO_ROLE
+              value: "ml-testbench"
           volumeMounts:
             - mountPath: /home/app/configs/
               name: configuration-files

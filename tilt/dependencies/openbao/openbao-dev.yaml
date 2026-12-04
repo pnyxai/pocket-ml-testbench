@@ -1,0 +1,87 @@
+# OpenBao dev server for local Tilt: in-memory, unsealed, root token
+# "dev-root", KV v2 at secret/. Kubernetes auth carries the same policy and
+# role for the requester (ml-testbench, read-only on
+# secret/data/llm-tokens/testbench/*). Keys are written with the root token
+# (see tilt/README.md). Not for anything real.
+# __NAMESPACE__ is replaced by the Tiltfile with Tilt's namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbao-dev
+  namespace: __NAMESPACE__
+---
+# Lets OpenBao validate callers' ServiceAccount tokens (TokenReview).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: openbao-dev-tokenreview-__NAMESPACE__
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:auth-delegator
+subjects:
+  - kind: ServiceAccount
+    name: openbao-dev
+    namespace: __NAMESPACE__
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ml-testbench
+  namespace: __NAMESPACE__
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openbao
+  namespace: __NAMESPACE__
+  labels:
+    app: openbao
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: openbao
+  template:
+    metadata:
+      labels:
+        app: openbao
+    spec:
+      serviceAccountName: openbao-dev
+      containers:
+        - name: openbao
+          image: quay.io/openbao/openbao:2.7.3
+          args: ["server", "-dev", "-dev-root-token-id=dev-root", "-dev-listen-address=0.0.0.0:8200"]
+          ports:
+            - containerPort: 8200
+          readinessProbe:
+            httpGet:
+              path: /v1/sys/health
+              port: 8200
+            periodSeconds: 2
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    export BAO_ADDR=http://127.0.0.1:8200 BAO_TOKEN=dev-root
+                    until bao status >/dev/null 2>&1; do sleep 1; done
+                    bao auth enable kubernetes
+                    bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc
+                    printf '%s\n' 'path "secret/data/llm-tokens/testbench/*" { capabilities = ["read"] }' | bao policy write ml-testbench -
+                    bao write auth/kubernetes/role/ml-testbench bound_service_account_names=ml-testbench \
+                      bound_service_account_namespaces=__NAMESPACE__ token_policies=ml-testbench token_ttl=15m token_max_ttl=1h
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openbao
+  namespace: __NAMESPACE__
+spec:
+  selector:
+    app: openbao
+  ports:
+    - port: 8200
+      targetPort: 8200
