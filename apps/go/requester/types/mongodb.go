@@ -19,7 +19,6 @@ var (
 	ResponseCollection          = "responses"
 	ExternalModelsCollection    = "external_models"
 	ExternalProvidersCollection = "external_providers"
-	ProviderKeysCollection      = "provider_keys"
 )
 
 type RequesterArgs struct {

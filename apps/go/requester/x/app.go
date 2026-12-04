@@ -11,6 +11,7 @@ import (
 	"packages/mongodb"
 	"path/filepath"
 	"requester/activities"
+	"requester/llmtokens"
 	"requester/types"
 	"requester/workflows"
 	"time"
@@ -90,14 +91,18 @@ func Initialize() *types.App {
 		types.ExternalProvidersCollection,
 	}, l)
 
-	// Separate client for the provider keys database (a different database from
-	// both the main app DB and the external models/providers DB).
-	if cfg.KeysMongodbUri == "" {
-		l.Fatal().Msg("keys_mongodb_uri is required to load provider keys")
+	// Provider keys named by an external provider's auth_token_id live in
+	// OpenBao at secret/data/llm-tokens/testbench/<id>. The requester reads them
+	// with Kubernetes auth as BAO_ROLE; both variables are required.
+	baoAddr, baoRole := os.Getenv("BAO_ADDR"), os.Getenv("BAO_ROLE")
+	if baoAddr == "" || baoRole == "" {
+		l.Fatal().Msg("BAO_ADDR and BAO_ROLE are required to read provider keys from OpenBao")
 	}
-	keysMongoDb := mongodb.NewClient(cfg.KeysMongodbUri, []string{
-		types.ProviderKeysCollection,
-	}, l)
+	llmTokenResolver, err := llmtokens.NewOpenBaoResolver(context.Background(), baoAddr, baoRole, l)
+	if err != nil {
+		l.Fatal().Err(err).Msg("Invalid OpenBao configuration")
+	}
+	l.Info().Str("bao_addr", baoAddr).Str("bao_role", baoRole).Msg("OpenBao provider-key resolver configured")
 
 	// Cache the active external model/provider bindings at startup. The manager
 	// decides which models are active; the requester refreshes the resolved
@@ -155,7 +160,7 @@ func Initialize() *types.App {
 		PocketClient:    PocketClient,
 		Mongodb:         m,
 		ExternalMongoDb: externalMongoDb,
-		KeysMongodb:     keysMongoDb,
+		LLMTokens:       llmTokenResolver,
 		TemporalClient:  temporalClient,
 		ExternalHttpClient: &http.Client{
 			Timeout: time.Second * 6000,
@@ -266,6 +271,11 @@ func LoadConfigFile() *types.Config {
 	if _, stale := rawConfig["external_suppliers"]; stale {
 		log.Fatal().Str("Path", configFilePath).Msg("stale 'external_suppliers' key found in config; external models/providers are now managed in the database")
 	}
+	// Same guard for the provider keys database: keys now live in OpenBao and
+	// are read by id (BAO_ADDR/BAO_ROLE), so a leftover URI is a stale config.
+	if _, stale := rawConfig["keys_mongodb_uri"]; stale {
+		log.Fatal().Str("Path", configFilePath).Msg("stale 'keys_mongodb_uri' key found in config; provider keys are now read from OpenBao (BAO_ADDR/BAO_ROLE)")
+	}
 
 	err = json.Unmarshal(b, &c)
 	if err != nil {
@@ -311,14 +321,24 @@ func loadExternalBindings(m mongodb.MongoDb, l *zerolog.Logger) (map[string]type
 		return nil, err
 	}
 
+	bindings = joinExternalBindings(models, providers)
+	l.Info().Int("count", len(bindings)).Msg("loaded external bindings")
+	return bindings, nil
+}
+
+// joinExternalBindings joins each model to its active provider. A model is
+// left out when that provider is missing, inactive, has no auth_token_id, or
+// does not list the model.
+func joinExternalBindings(models []types.ExternalModelDoc, providers []types.ExternalProviderDoc) map[string]types.ExternalBinding {
 	providersByKey := make(map[string]types.ExternalProviderDoc, len(providers))
 	for _, provider := range providers {
 		providersByKey[provider.ProviderKey] = provider
 	}
 
+	bindings := make(map[string]types.ExternalBinding, len(models))
 	for _, model := range models {
 		provider, ok := providersByKey[model.ActiveProvider]
-		if !ok || !provider.Active || provider.KeyID == nil {
+		if !ok || !provider.Active || provider.AuthTokenId == "" {
 			continue
 		}
 		providerModel, ok := model.Providers[model.ActiveProvider]
@@ -334,12 +354,10 @@ func loadExternalBindings(m mongodb.MongoDb, l *zerolog.Logger) (map[string]type
 			EndpointBaseURL:   provider.EndpointBaseURL,
 			AuthType:          provider.AuthType,
 			TimeBetweenRelays: model.TimeBetweenRelays,
-			KeyID:             provider.KeyID,
+			AuthTokenId:       provider.AuthTokenId,
 		}
 	}
-
-	l.Info().Int("count", len(bindings)).Msg("loaded external bindings")
-	return bindings, nil
+	return bindings
 }
 
 // startExternalBindingsRefresh launches a background goroutine to periodically

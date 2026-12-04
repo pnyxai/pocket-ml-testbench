@@ -42,6 +42,27 @@ HF_TOKEN="YOUR TOKEN"
 
 These values will be replaced in all `*.template.yaml`.
 
+### External provider keys (OpenBao)
+
+The requester reads the API keys of external providers from OpenBao, never
+from MongoDB. Tilt runs a dev OpenBao (`dependencies/openbao/openbao-dev.yaml`:
+in-memory, root token `dev-root`, port-forwarded on `8200`) with the same
+`ml-testbench` role and read-only policy as production, and the requester logs
+in with its `ml-testbench` ServiceAccount (`BAO_ADDR`/`BAO_ROLE` are set in
+`apps/requester/base/deployment.yaml`).
+
+Write the key with the dev root token under an id of your choice:
+
+```bash
+curl -X POST http://127.0.0.1:8200/v1/secret/data/llm-tokens/testbench/my-provider-key \
+  -H "X-Vault-Token: dev-root" \
+  -d '{"data": {"value": "sk-..."}}'
+```
+
+Then set `"auth_token_id": "my-provider-key"` on the provider in
+`external_providers` (see `scripts/mongodb-loader`). The dev OpenBao keeps
+everything in memory, so keys are lost when its pod restarts.
+
 ### Deploying a task
 
 The default configuration of the development environment includes a task dependency on the `liveness_v0` taxonomy and the `identity` signature (for POKT suppliers). This means that before being able to test an arbitrary task under the `lmeh-generative` you will need to execute (successfully) the `liveness_v0` task and the `identity` signature check (or remove them from config).
