@@ -1,6 +1,7 @@
 package types
 
 import (
+	"context"
 	"net/http"
 	"sync/atomic"
 
@@ -12,6 +13,12 @@ import (
 	"packages/pocket"
 )
 
+// LLMTokenResolver returns the provider key stored under an id. The OpenBao
+// implementation lives in package llmtokens; x.Initialize installs it.
+type LLMTokenResolver interface {
+	Resolve(ctx context.Context, id string) (string, error)
+}
+
 type App struct {
 	Logger             *zerolog.Logger
 	Config             *Config
@@ -19,7 +26,7 @@ type App struct {
 	PocketClient       *pocket.Client
 	Mongodb            mongodb.MongoDb
 	ExternalMongoDb    mongodb.MongoDb
-	KeysMongodb        mongodb.MongoDb
+	LLMTokens          LLMTokenResolver
 	externalBindings   atomic.Pointer[map[string]ExternalBinding]
 	ExternalHttpClient *http.Client
 }

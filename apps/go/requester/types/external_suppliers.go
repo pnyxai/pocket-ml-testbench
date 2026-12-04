@@ -1,7 +1,5 @@
 package types
 
-import "go.mongodb.org/mongo-driver/bson/primitive"
-
 const ExternalSupplierIdentifier = "external_"
 const ExternalServiceName = "external"
 
@@ -21,18 +19,14 @@ type ProviderModel struct {
 
 // ExternalProviderDoc holds data from the 'external_providers' collection
 type ExternalProviderDoc struct {
-	ProviderKey     string              `bson:"provider_key" json:"provider_key"`
-	Active          bool                `bson:"active" json:"active"`
-	EndpointBaseURL string              `bson:"endpoint_base_url" json:"endpoint_base_url"`
-	AuthType        string              `bson:"auth_type" json:"auth_type"` // "bearer"
-	Name            string              `bson:"name" json:"name"`
-	KeyID           *primitive.ObjectID `bson:"key_id" json:"key_id"`
-}
-
-// ProviderKeyDoc holds data from the 'provider_keys' collection
-type ProviderKeyDoc struct {
-	ID  primitive.ObjectID `bson:"_id" json:"_id"`
-	Key string             `bson:"key" json:"key"`
+	ProviderKey     string `bson:"provider_key" json:"provider_key"`
+	Active          bool   `bson:"active" json:"active"`
+	EndpointBaseURL string `bson:"endpoint_base_url" json:"endpoint_base_url"`
+	AuthType        string `bson:"auth_type" json:"auth_type"` // "bearer"
+	Name            string `bson:"name" json:"name"`
+	// AuthTokenId is the id of the provider key in OpenBao
+	// (secret/data/llm-tokens/testbench/<id>). It is not the key itself.
+	AuthTokenId string `bson:"auth_token_id" json:"auth_token_id"`
 }
 
 // ExternalBinding is the pre-resolved, non-secret metadata needed to relay to
@@ -41,15 +35,15 @@ type ProviderKeyDoc struct {
 // querying the database for every relay.
 //
 // The provider key (the actual secret) is intentionally excluded. Only its
-// KeyID is included, so the relayer activity can fetch the secret from the keys
-// database at relay time without it ever being written to workflow history.
+// AuthTokenId is included, so the relayer activity can read the secret from
+// OpenBao at relay time without it ever being written to workflow history.
 type ExternalBinding struct {
-	SupplierAddress   string              `json:"supplier_address"`
-	ModelKey          string              `json:"model_key"`
-	ProviderKey       string              `json:"provider_key"`
-	ModelName         string              `json:"model_name"`
-	EndpointBaseURL   string              `json:"endpoint_base_url"`
-	AuthType          string              `json:"auth_type"`
-	TimeBetweenRelays float64             `json:"time_between_relays"`
-	KeyID             *primitive.ObjectID `json:"key_id,omitempty"`
+	SupplierAddress   string  `json:"supplier_address"`
+	ModelKey          string  `json:"model_key"`
+	ProviderKey       string  `json:"provider_key"`
+	ModelName         string  `json:"model_name"`
+	EndpointBaseURL   string  `json:"endpoint_base_url"`
+	AuthType          string  `json:"auth_type"`
+	TimeBetweenRelays float64 `json:"time_between_relays"`
+	AuthTokenId       string  `json:"auth_token_id,omitempty"`
 }
