@@ -25,7 +25,6 @@
     "max_relay_timeout": 1800
   },
   "log_level": "debug",
-  "keys_mongodb_uri": "mongodb://<MONGO-HOST>:27017/provider-keys",
   "external_mongodb_uri": "mongodb://<MONGO-HOST>:27017/pocket-ml-external",
   "temporal": {
     "host": "localhost",

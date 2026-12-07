@@ -286,7 +286,6 @@ type RelayConfig struct {
 type Config struct {
 	MongodbUri                    string            `json:"mongodb_uri"`
 	ExternalMongodbUri            string            `json:"external_mongodb_uri"`
-	KeysMongodbUri                string            `json:"keys_mongodb_uri"`
 	ExternalModelsRefreshInterval int               `json:"external_models_refresh_interval"`
 	PocketRpc                     string            `json:"pocket_rpc_url"`
 	PocketGrpc                    pocket.GRPCConfig `json:"pocket_grpc_config"`

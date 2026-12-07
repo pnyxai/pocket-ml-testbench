@@ -89,12 +89,3 @@ data:
     } catch (err) {
         print('external db init skipped/errored: ', err);
     }
-
-    // Provider keys database (separate, holds the API keys referenced by
-    // external_providers.key_id; keys_mongodb_uri). _id index is implicit.
-    try {
-        db = db.getSiblingDB('provider-keys');
-        db.createCollection('provider_keys');
-    } catch (err) {
-        print('keys db init skipped/errored: ', err);
-    }

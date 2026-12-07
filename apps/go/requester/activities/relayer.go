@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"packages/logger"
 	"packages/mongodb"
+	"requester/llmtokens"
 	"requester/types"
 	"strings"
 	"time"
@@ -158,6 +159,53 @@ func GetPromptWithRequesterArgs(ctx context.Context, promptsCollection, tasksCol
 	return docs[0], nil
 }
 
+// llmTokenResolveTimeout bounds one OpenBao read inside the relayer activity.
+const llmTokenResolveTimeout = 3 * time.Second
+
+// providerAuthorization returns the Authorization header value for an external
+// provider, reading its key from OpenBao by the binding's auth_token_id. The
+// auth format is driven by the provider's auth_type; today only "bearer" is
+// supported. Every failure is a temporal application error: a revoked key, a
+// missing id, an unsupported auth_type or a malformed stored key are
+// non-retryable (retrying cannot fix them), while an unavailable OpenBao is
+// retryable. The key itself never appears in an error.
+func providerAuthorization(ctx context.Context, resolver types.LLMTokenResolver, binding types.ExternalBinding) (string, error) {
+	if binding.AuthType != "bearer" {
+		return "", temporal.NewNonRetryableApplicationError(
+			fmt.Sprintf("unsupported auth_type %q for external provider %q", binding.AuthType, binding.ProviderKey),
+			"BadParams", nil, binding.SupplierAddress)
+	}
+	if binding.AuthTokenId == "" {
+		return "", temporal.NewNonRetryableApplicationError(
+			fmt.Sprintf("external provider %q has no auth_token_id", binding.ProviderKey),
+			"BadParams", nil, binding.SupplierAddress)
+	}
+	if resolver == nil {
+		return "", temporal.NewNonRetryableApplicationError(
+			"no LLM token resolver installed", "LLMTokenResolverMissing", nil, binding.SupplierAddress)
+	}
+	resolveCtx, cancel := context.WithTimeout(ctx, llmTokenResolveTimeout)
+	defer cancel()
+	key, err := resolver.Resolve(resolveCtx, binding.AuthTokenId)
+	switch {
+	case err == nil:
+		return "Bearer " + key, nil
+	case errors.Is(err, llmtokens.ErrRevoked):
+		return "", temporal.NewNonRetryableApplicationError(
+			fmt.Sprintf("provider key %s of external provider %q is revoked or unknown in OpenBao; store a new key and update auth_token_id",
+				binding.AuthTokenId, binding.ProviderKey),
+			"LLMTokenRevoked", err, binding.SupplierAddress)
+	case errors.Is(err, llmtokens.ErrUnavailable):
+		return "", temporal.NewApplicationErrorWithCause(
+			fmt.Sprintf("cannot read provider key %s of external provider %q: OpenBao unavailable", binding.AuthTokenId, binding.ProviderKey),
+			"LLMTokenUnavailable", err, binding.SupplierAddress)
+	default:
+		return "", temporal.NewNonRetryableApplicationError(
+			fmt.Sprintf("provider key %s of external provider %q is unusable", binding.AuthTokenId, binding.ProviderKey),
+			"LLMTokenInvalid", err, binding.SupplierAddress)
+	}
+}
+
 func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result RelayerResponse, err error) {
 	l := logger.GetActivityLogger(RelayerName, ctx, nil)
 	// create the response record id and assign to the activity result,
@@ -252,24 +300,11 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 			return
 		}
 
-		// 1. Resolve the provider key from the separate keys database. The
-		// binding carries the key id but not the secret itself.
-		if binding.KeyID == nil {
-			err = temporal.NewNonRetryableApplicationError(
-				fmt.Sprintf("external provider %q has no key_id", binding.ProviderKey),
-				"BadParams", nil, params.SupplierAddress)
-			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
-			return
-		}
-		keysColl := aCtx.App.KeysMongodb.GetCollection(types.ProviderKeysCollection)
-		var keyDoc types.ProviderKeyDoc
-		keyCtx, keyCancel := context.WithTimeout(ctx, 20*time.Second)
-		defer keyCancel()
-		keyErr := keysColl.FindOne(keyCtx, bson.M{"_id": *binding.KeyID}).Decode(&keyDoc)
-		if keyErr != nil {
-			err = temporal.NewApplicationErrorWithCause(
-				fmt.Sprintf("cannot resolve provider key %v from provider_keys", binding.KeyID),
-				"BadParams", keyErr, params.SupplierAddress)
+		// 1. Resolve the provider key from OpenBao. The binding carries the
+		// key id but not the secret itself.
+		authorization, authErr := providerAuthorization(ctx, aCtx.App.LLMTokens, binding)
+		if authErr != nil {
+			err = authErr
 			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
 			return
 		}
@@ -309,19 +344,10 @@ func (aCtx *Ctx) Relayer(ctx context.Context, params RelayerParams) (result Rela
 			response.Error = fmt.Sprintf("cannot create new http request for external provider: %v", err)
 			return
 		}
-		// Add the needed headers. The auth format is driven by the provider's
-		// auth_type; today only "bearer" is supported.
+		// Add the needed headers. The auth format was checked against the
+		// provider's auth_type by providerAuthorization.
 		newReq.Header.Set("Content-Type", "application/json")
-		switch binding.AuthType {
-		case "bearer":
-			newReq.Header.Set("Authorization", "Bearer "+keyDoc.Key)
-		default:
-			err = temporal.NewNonRetryableApplicationError(
-				fmt.Sprintf("unsupported auth_type %q for external provider %q", binding.AuthType, binding.ProviderKey),
-				"BadParams", nil, params.SupplierAddress)
-			response.SetError(pocket.RelayResponseCodes.PocketRpc, err)
-			return
-		}
+		newReq.Header.Set("Authorization", authorization)
 
 		// Do the relay
 		startTime := time.Now()

@@ -33,6 +33,10 @@ k8s_resource("temporal", labels=["dependencies"])
 k8s_resource("temporal-tuneup", labels=["dependencies"])
 k8s_resource("temporal-admintools", labels=["dependencies"])
 k8s_resource("temporal-ui", port_forwards="8080", labels=["dependencies"])
+# OpenBao: provider keys for external suppliers. The requester reads them by
+# auth_token_id and refuses to start without BAO_ADDR/BAO_ROLE.
+k8s_yaml(blob(str(read_file('./dependencies/openbao/openbao-dev.yaml')).replace('__NAMESPACE__', k8s_namespace())))
+k8s_resource("openbao", port_forwards="8200", labels=["dependencies"])
 
 
 ################################################################################
@@ -147,7 +151,7 @@ k8s_resource("manager", labels=["apps"])
 # Sampler
 k8s_resource("sampler", labels=["apps"])
 # Requester
-k8s_resource("requester", labels=["apps"])
+k8s_resource("requester", labels=["apps"], resource_deps=["openbao"])
 # Evaluator
 k8s_resource("evaluator", labels=["apps"])
 # Summarizer

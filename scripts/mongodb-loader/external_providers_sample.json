@@ -5,7 +5,7 @@
     "endpoint_base_url": "https://some.provider.com",
     "auth_type": "bearer",
     "name": "OpenAI",
-    "key_id": "60c29f1a5b5b2c00f1b2d3e4"
+    "auth_token_id": "my-provider-key"
   },
   {
     "provider_key": "another_provider",
@@ -13,6 +13,6 @@
     "endpoint_base_url": "https://another.provider.com",
     "auth_type": "oauth",
     "name": "GenericAI",
-    "key_id": null
+    "auth_token_id": null
   }
 ]
