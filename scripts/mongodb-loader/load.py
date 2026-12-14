@@ -38,8 +38,8 @@ def upsert_providers(collection, docs: list[dict]) -> int:
         if "key_id" in doc:
             raise ValueError(
                 f"provider {doc.get('provider_key')!r} uses 'key_id'; provider keys "
-                "now live in OpenBao, set 'auth_token_id' to the id the key is "
-                "stored under (llm-tokens/testbench/<id>)"
+                "now live in OpenBao, set 'api_key_id' to the id the key is "
+                "stored under (api-keys/testbench/<id>)"
             )
         collection.update_one(
             {"provider_key": doc["provider_key"]},

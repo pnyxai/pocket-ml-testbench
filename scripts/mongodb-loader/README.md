@@ -44,23 +44,23 @@ uv run mongodb-loader/load.py \
 
 ## Provider keys
 
-Each `external_providers` entry names its provider key by `auth_token_id`, a
+Each `external_providers` entry names its provider key by `api_key_id`, a
 string id. The key itself is stored in OpenBao at
-`secret/data/llm-tokens/testbench/<id>` (field `value`), for example:
+`secret/data/api-keys/testbench/<id>` (field `value`), for example:
 
 ```bash
-bao kv put secret/llm-tokens/testbench/<id> value=sk-...
+bao kv put secret/api-keys/testbench/<id> value=sk-...
 ```
 
 Put the returned id in the provider entry:
 
 ```json
 // external_providers
-[{ "provider_key": "some_provider", "auth_type": "bearer", "auth_token_id": "3f1c2a9e-7b4d-4c1a-9e2f-5a6b7c8d9e0f", ... }]
+[{ "provider_key": "some_provider", "auth_type": "bearer", "api_key_id": "3f1c2a9e-7b4d-4c1a-9e2f-5a6b7c8d9e0f", ... }]
 ```
 
 The requester reads the key from OpenBao with its own read-only role
-(`ml-testbench`). A provider without `auth_token_id` is skipped. To rotate a
-key, store a new one under a new id, update `auth_token_id`, and delete the old
+(`ml-testbench`). A provider without `api_key_id` is skipped. To rotate a
+key, store a new one under a new id, update `api_key_id`, and delete the old
 one from OpenBao. An entry that still uses the old `key_id` field is rejected by
 the loader.

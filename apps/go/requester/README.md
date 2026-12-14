@@ -14,8 +14,8 @@ The Requester will only retry the relay when it is correct to do so.
 
 Relays to external suppliers authenticate with a provider key that is never
 stored in MongoDB. Each `external_providers` document names its key by
-`auth_token_id`, the id under which the key is stored in OpenBao. The key itself lives in
-OpenBao (KV v2) at `secret/data/llm-tokens/testbench/<auth_token_id>`, field
+`api_key_id`, the id under which the key is stored in OpenBao. The key itself lives in
+OpenBao (KV v2) at `secret/data/api-keys/testbench/<api_key_id>`, field
 `value`, and the requester reads it at relay time.
 
 The worker requires two environment variables and refuses to start without
@@ -27,8 +27,8 @@ them:
 | `BAO_ROLE`  | `ml-testbench`                        |
 
 It logs in with Kubernetes auth as `BAO_ROLE` (the pod's ServiceAccount must be
-bound to that role, whose policy only reads `secret/data/llm-tokens/testbench/*`),
+bound to that role, whose policy only reads `secret/data/api-keys/testbench/*`),
 caches each key for 60 s, and never logs a key. A provider without
-`auth_token_id` is skipped. A revoked key fails the relay without retries; an
+`api_key_id` is skipped. A revoked key fails the relay without retries; an
 unreachable OpenBao fails it with retries. The old `keys_mongodb_uri` config
 key is rejected at startup.

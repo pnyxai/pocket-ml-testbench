@@ -1,7 +1,7 @@
 # OpenBao dev server for local Tilt: in-memory, unsealed, root token
 # "dev-root", KV v2 at secret/. Kubernetes auth carries the same policy and
 # role for the requester (ml-testbench, read-only on
-# secret/data/llm-tokens/testbench/*). Keys are written with the root token
+# secret/data/api-keys/testbench/*). Keys are written with the root token
 # (see tilt/README.md). Not for anything real.
 # __NAMESPACE__ is replaced by the Tiltfile with Tilt's namespace.
 apiVersion: v1
@@ -70,7 +70,7 @@ spec:
                     until bao status >/dev/null 2>&1; do sleep 1; done
                     bao auth enable kubernetes
                     bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc
-                    printf '%s\n' 'path "secret/data/llm-tokens/testbench/*" { capabilities = ["read"] }' | bao policy write ml-testbench -
+                    printf '%s\n' 'path "secret/data/api-keys/testbench/*" { capabilities = ["read"] }' | bao policy write ml-testbench -
                     bao write auth/kubernetes/role/ml-testbench bound_service_account_names=ml-testbench \
                       bound_service_account_namespaces=__NAMESPACE__ token_policies=ml-testbench token_ttl=15m token_max_ttl=1h
 ---
