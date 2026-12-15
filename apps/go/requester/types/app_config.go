@@ -13,9 +13,9 @@ import (
 	"packages/pocket"
 )
 
-// LLMTokenResolver returns the provider key stored under an id. The OpenBao
-// implementation lives in package llmtokens; x.Initialize installs it.
-type LLMTokenResolver interface {
+// APIKeyResolver returns the provider key stored under an id. The OpenBao
+// implementation lives in package apikeys; x.Initialize installs it.
+type APIKeyResolver interface {
 	Resolve(ctx context.Context, id string) (string, error)
 }
 
@@ -26,7 +26,7 @@ type App struct {
 	PocketClient       *pocket.Client
 	Mongodb            mongodb.MongoDb
 	ExternalMongoDb    mongodb.MongoDb
-	LLMTokens          LLMTokenResolver
+	APIKeys            APIKeyResolver
 	externalBindings   atomic.Pointer[map[string]ExternalBinding]
 	ExternalHttpClient *http.Client
 }

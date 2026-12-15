@@ -9,16 +9,16 @@ import (
 )
 
 // external_providers documents are hand-written (see scripts/mongodb-loader),
-// so auth_token_id may be set, null or absent; the last two must both decode
+// so api_key_id may be set, null or absent; the last two must both decode
 // to "" so the binding is skipped.
-func TestExternalProviderDoc_DecodesAuthTokenId(t *testing.T) {
+func TestExternalProviderDoc_DecodesAPIKeyId(t *testing.T) {
 	cases := []struct {
 		name string
 		doc  bson.M
 		want string
 	}{
-		{"set", bson.M{"provider_key": "p", "auth_token_id": "uuid-1"}, "uuid-1"},
-		{"null", bson.M{"provider_key": "p", "auth_token_id": nil}, ""},
+		{"set", bson.M{"provider_key": "p", "api_key_id": "uuid-1"}, "uuid-1"},
+		{"null", bson.M{"provider_key": "p", "api_key_id": nil}, ""},
 		{"absent", bson.M{"provider_key": "p"}, ""},
 	}
 	for _, tc := range cases {
@@ -27,7 +27,7 @@ func TestExternalProviderDoc_DecodesAuthTokenId(t *testing.T) {
 			require.NoError(t, err)
 			var got ExternalProviderDoc
 			require.NoError(t, bson.Unmarshal(raw, &got))
-			assert.Equal(t, tc.want, got.AuthTokenId)
+			assert.Equal(t, tc.want, got.APIKeyId)
 		})
 	}
 }

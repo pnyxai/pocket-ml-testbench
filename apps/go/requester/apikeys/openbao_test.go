@@ -1,4 +1,4 @@
-package llmtokens
+package apikeys
 
 import (
 	"testing"

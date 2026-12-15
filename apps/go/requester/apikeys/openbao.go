@@ -1,11 +1,11 @@
-// Package llmtokens reads LLM provider tokens from OpenBao by id.
+// Package apikeys reads provider API keys from OpenBao by id.
 //
-// Each testbench token is stored in the KV v2 mount "secret" at
-// llm-tokens/testbench/<id>, field "value", and its id is stored in the
-// external_providers document as auth_token_id. The requester reads the token here with its own
-// role (ml-testbench), whose policy reads only llm-tokens/testbench/*; the key
+// Each testbench API key is stored in the KV v2 mount "secret" at
+// api-keys/testbench/<id>, field "value", and its id is stored in the
+// external_providers document as api_key_id. The requester reads the key here with its own
+// role (ml-testbench), whose policy reads only api-keys/testbench/*; the key
 // never travels in the database or in workflow history.
-package llmtokens
+package apikeys
 
 import (
 	"context"
@@ -22,11 +22,11 @@ import (
 
 const (
 	kvMount    = "secret"
-	pathPrefix = "llm-tokens/testbench/"
+	pathPrefix = "api-keys/testbench/"
 	valueField = "value"
 
-	// cacheTTL bounds how long a revoked token can still be used by this
-	// replica, and how often each live token is read from OpenBao.
+	// cacheTTL bounds how long a revoked key can still be used by this
+	// replica, and how often each live key is read from OpenBao.
 	cacheTTL = time.Minute
 
 	// OpenBao standbys answer reads from their own copy, which lags the
@@ -41,12 +41,12 @@ const (
 )
 
 var (
-	// ErrRevoked means OpenBao has no token at that id: it was revoked, or
+	// ErrRevoked means OpenBao has no key at that id: it was revoked, or
 	// never existed.
-	ErrRevoked = errors.New("llm token revoked or unknown")
+	ErrRevoked = errors.New("api key revoked or unknown")
 	// ErrUnavailable means OpenBao could not answer: not logged in yet, or
 	// failing after the client's own retries.
-	ErrUnavailable = errors.New("llm token store unavailable")
+	ErrUnavailable = errors.New("api key store unavailable")
 )
 
 type cached struct {
@@ -54,7 +54,7 @@ type cached struct {
 	expires time.Time
 }
 
-// OpenBaoResolver resolves token ids against OpenBao. It logs in once in the
+// OpenBaoResolver resolves API key ids against OpenBao. It logs in once in the
 // background (Kubernetes auth), renews, and logs in again at max TTL; it never
 // logs in per request.
 type OpenBaoResolver struct {
@@ -93,7 +93,7 @@ func NewOpenBaoResolver(ctx context.Context, addr, role string, logger *zerolog.
 	return r, nil
 }
 
-// Resolve returns the token stored at id. A hit younger than cacheTTL is served
+// Resolve returns the key stored at id. A hit younger than cacheTTL is served
 // from memory; misses and failures are never cached.
 func (r *OpenBaoResolver) Resolve(ctx context.Context, id string) (string, error) {
 	now := time.Now()
@@ -121,13 +121,13 @@ func (r *OpenBaoResolver) Resolve(ctx context.Context, id string) (string, error
 		return "", ErrRevoked
 	}
 	if err != nil {
-		// The SDK error holds the path and OpenBao's reply, never a token.
-		r.logger.Warn().Err(err).Str("llm_token_id", id).Msg("LLM token read failed")
+		// The SDK error holds the path and OpenBao's reply, never a key.
+		r.logger.Warn().Err(err).Str("api_key_id", id).Msg("API key read failed")
 		return "", ErrUnavailable
 	}
 	value, ok := secret.Data[valueField].(string)
 	if !ok || value == "" {
-		return "", fmt.Errorf("llm token %s has no %q field", id, valueField)
+		return "", fmt.Errorf("api key %s has no %q field", id, valueField)
 	}
 
 	r.mu.Lock()

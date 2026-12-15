@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"requester/llmtokens"
+	"requester/apikeys"
 	"requester/types"
 
 	"github.com/stretchr/testify/assert"
@@ -34,7 +34,7 @@ func bearerBinding() types.ExternalBinding {
 		SupplierAddress: "external_some-model",
 		ProviderKey:     "some_provider",
 		AuthType:        "bearer",
-		AuthTokenId:     "5f0c6d1e-0000-4000-8000-000000000001",
+		APIKeyId:        "5f0c6d1e-0000-4000-8000-000000000001",
 	}
 }
 
@@ -53,7 +53,7 @@ func TestProviderAuthorization_BearerFromResolver(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Bearer sk-secret", got)
 	assert.Equal(t, "5f0c6d1e-0000-4000-8000-000000000001", resolver.gotID)
-	assert.WithinDuration(t, time.Now().Add(llmTokenResolveTimeout), resolver.deadline, time.Second)
+	assert.WithinDuration(t, time.Now().Add(apiKeyResolveTimeout), resolver.deadline, time.Second)
 }
 
 func TestProviderAuthorization_Failures(t *testing.T) {
@@ -65,12 +65,12 @@ func TestProviderAuthorization_Failures(t *testing.T) {
 		nonRetryable bool
 		wantCalls    int
 	}{
-		{"revoked", bearerBinding, llmtokens.ErrRevoked, "LLMTokenRevoked", true, 1},
-		{"unavailable", bearerBinding, llmtokens.ErrUnavailable, "LLMTokenUnavailable", false, 1},
-		{"stored value unusable", bearerBinding, errors.New(`llm token x has no "value" field`), "LLMTokenInvalid", true, 1},
-		{"no auth_token_id", func() types.ExternalBinding {
+		{"revoked", bearerBinding, apikeys.ErrRevoked, "APIKeyRevoked", true, 1},
+		{"unavailable", bearerBinding, apikeys.ErrUnavailable, "APIKeyUnavailable", false, 1},
+		{"stored value unusable", bearerBinding, errors.New(`api key x has no "value" field`), "APIKeyInvalid", true, 1},
+		{"no api_key_id", func() types.ExternalBinding {
 			b := bearerBinding()
-			b.AuthTokenId = ""
+			b.APIKeyId = ""
 			return b
 		}, nil, "BadParams", true, 0},
 		{"unsupported auth_type", func() types.ExternalBinding {

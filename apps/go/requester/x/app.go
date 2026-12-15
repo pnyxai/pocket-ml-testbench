@@ -11,7 +11,7 @@ import (
 	"packages/mongodb"
 	"path/filepath"
 	"requester/activities"
-	"requester/llmtokens"
+	"requester/apikeys"
 	"requester/types"
 	"requester/workflows"
 	"time"
@@ -91,14 +91,14 @@ func Initialize() *types.App {
 		types.ExternalProvidersCollection,
 	}, l)
 
-	// Provider keys named by an external provider's auth_token_id live in
-	// OpenBao at secret/data/llm-tokens/testbench/<id>. The requester reads them
+	// Provider keys named by an external provider's api_key_id live in
+	// OpenBao at secret/data/api-keys/testbench/<id>. The requester reads them
 	// with Kubernetes auth as BAO_ROLE; both variables are required.
 	baoAddr, baoRole := os.Getenv("BAO_ADDR"), os.Getenv("BAO_ROLE")
 	if baoAddr == "" || baoRole == "" {
 		l.Fatal().Msg("BAO_ADDR and BAO_ROLE are required to read provider keys from OpenBao")
 	}
-	llmTokenResolver, err := llmtokens.NewOpenBaoResolver(context.Background(), baoAddr, baoRole, l)
+	apiKeyResolver, err := apikeys.NewOpenBaoResolver(context.Background(), baoAddr, baoRole, l)
 	if err != nil {
 		l.Fatal().Err(err).Msg("Invalid OpenBao configuration")
 	}
@@ -160,7 +160,7 @@ func Initialize() *types.App {
 		PocketClient:    PocketClient,
 		Mongodb:         m,
 		ExternalMongoDb: externalMongoDb,
-		LLMTokens:       llmTokenResolver,
+		APIKeys:         apiKeyResolver,
 		TemporalClient:  temporalClient,
 		ExternalHttpClient: &http.Client{
 			Timeout: time.Second * 6000,
@@ -327,7 +327,7 @@ func loadExternalBindings(m mongodb.MongoDb, l *zerolog.Logger) (map[string]type
 }
 
 // joinExternalBindings joins each model to its active provider. A model is
-// left out when that provider is missing, inactive, has no auth_token_id, or
+// left out when that provider is missing, inactive, has no api_key_id, or
 // does not list the model.
 func joinExternalBindings(models []types.ExternalModelDoc, providers []types.ExternalProviderDoc) map[string]types.ExternalBinding {
 	providersByKey := make(map[string]types.ExternalProviderDoc, len(providers))
@@ -338,7 +338,7 @@ func joinExternalBindings(models []types.ExternalModelDoc, providers []types.Ext
 	bindings := make(map[string]types.ExternalBinding, len(models))
 	for _, model := range models {
 		provider, ok := providersByKey[model.ActiveProvider]
-		if !ok || !provider.Active || provider.AuthTokenId == "" {
+		if !ok || !provider.Active || provider.APIKeyId == "" {
 			continue
 		}
 		providerModel, ok := model.Providers[model.ActiveProvider]
@@ -354,7 +354,7 @@ func joinExternalBindings(models []types.ExternalModelDoc, providers []types.Ext
 			EndpointBaseURL:   provider.EndpointBaseURL,
 			AuthType:          provider.AuthType,
 			TimeBetweenRelays: model.TimeBetweenRelays,
-			AuthTokenId:       provider.AuthTokenId,
+			APIKeyId:          provider.APIKeyId,
 		}
 	}
 	return bindings

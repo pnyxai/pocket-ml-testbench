@@ -22,9 +22,9 @@ func TestJoinExternalBindings(t *testing.T) {
 			Providers: map[string]types.ProviderModel{"other": {ModelName: "m"}}},
 	}
 	providers := []types.ExternalProviderDoc{
-		{ProviderKey: "p_ok", Active: true, EndpointBaseURL: "https://ok.example", AuthType: "bearer", AuthTokenId: "uuid-ok"},
+		{ProviderKey: "p_ok", Active: true, EndpointBaseURL: "https://ok.example", AuthType: "bearer", APIKeyId: "uuid-ok"},
 		{ProviderKey: "p_no_token", Active: true, AuthType: "bearer"},
-		{ProviderKey: "p_inactive", Active: false, AuthType: "bearer", AuthTokenId: "uuid-inactive"},
+		{ProviderKey: "p_inactive", Active: false, AuthType: "bearer", APIKeyId: "uuid-inactive"},
 	}
 
 	got := joinExternalBindings(models, providers)
@@ -38,7 +38,7 @@ func TestJoinExternalBindings(t *testing.T) {
 			EndpointBaseURL:   "https://ok.example",
 			AuthType:          "bearer",
 			TimeBetweenRelays: 1.5,
-			AuthTokenId:       "uuid-ok",
+			APIKeyId:          "uuid-ok",
 		},
 	}, got)
 }

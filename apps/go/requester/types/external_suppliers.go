@@ -24,9 +24,9 @@ type ExternalProviderDoc struct {
 	EndpointBaseURL string `bson:"endpoint_base_url" json:"endpoint_base_url"`
 	AuthType        string `bson:"auth_type" json:"auth_type"` // "bearer"
 	Name            string `bson:"name" json:"name"`
-	// AuthTokenId is the id of the provider key in OpenBao
-	// (secret/data/llm-tokens/testbench/<id>). It is not the key itself.
-	AuthTokenId string `bson:"auth_token_id" json:"auth_token_id"`
+	// APIKeyId is the id of the provider key in OpenBao
+	// (secret/data/api-keys/testbench/<id>). It is not the key itself.
+	APIKeyId string `bson:"api_key_id" json:"api_key_id"`
 }
 
 // ExternalBinding is the pre-resolved, non-secret metadata needed to relay to
@@ -35,7 +35,7 @@ type ExternalProviderDoc struct {
 // querying the database for every relay.
 //
 // The provider key (the actual secret) is intentionally excluded. Only its
-// AuthTokenId is included, so the relayer activity can read the secret from
+// APIKeyId is included, so the relayer activity can read the secret from
 // OpenBao at relay time without it ever being written to workflow history.
 type ExternalBinding struct {
 	SupplierAddress   string  `json:"supplier_address"`
@@ -45,5 +45,5 @@ type ExternalBinding struct {
 	EndpointBaseURL   string  `json:"endpoint_base_url"`
 	AuthType          string  `json:"auth_type"`
 	TimeBetweenRelays float64 `json:"time_between_relays"`
-	AuthTokenId       string  `json:"auth_token_id,omitempty"`
+	APIKeyId          string  `json:"api_key_id,omitempty"`
 }

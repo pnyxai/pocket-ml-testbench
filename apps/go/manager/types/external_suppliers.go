@@ -24,7 +24,7 @@ type ExternalProviderDoc struct {
 	EndpointBaseURL string `bson:"endpoint_base_url" json:"endpoint_base_url"`
 	AuthType        string `bson:"auth_type" json:"auth_type"` // "bearer"
 	Name            string `bson:"name" json:"name"`
-	// AuthTokenId is the id of the provider key in OpenBao, read by the
+	// APIKeyId is the id of the provider key in OpenBao, read by the
 	// requester; the manager never reads the key.
-	AuthTokenId string `bson:"auth_token_id" json:"auth_token_id"`
+	APIKeyId string `bson:"api_key_id" json:"api_key_id"`
 }

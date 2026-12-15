@@ -54,12 +54,12 @@ in with its `ml-testbench` ServiceAccount (`BAO_ADDR`/`BAO_ROLE` are set in
 Write the key with the dev root token under an id of your choice:
 
 ```bash
-curl -X POST http://127.0.0.1:8200/v1/secret/data/llm-tokens/testbench/my-provider-key \
+curl -X POST http://127.0.0.1:8200/v1/secret/data/api-keys/testbench/my-provider-key \
   -H "X-Vault-Token: dev-root" \
   -d '{"data": {"value": "sk-..."}}'
 ```
 
-Then set `"auth_token_id": "my-provider-key"` on the provider in
+Then set `"api_key_id": "my-provider-key"` on the provider in
 `external_providers` (see `scripts/mongodb-loader`). The dev OpenBao keeps
 everything in memory, so keys are lost when its pod restarts.
 
