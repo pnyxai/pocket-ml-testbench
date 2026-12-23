@@ -47,6 +47,6 @@ RUN poetry  install --only main --no-root --no-directory
 RUN git clone https://github.com/pnyxai/a-vert.git && \
     AVERT_VER=$(poetry show a-vert  | grep ' version .*' | cut --delimiter=: --fields=2 | cut --delimiter=' ' --fields=2) && \
     cd a-vert && \
-    git checkout v${AVERT_VER}b
-# TODO: Remove the "a" once the avert repo has a real new version that includes the task changes of v0.3.5a
+    git checkout v${AVERT_VER}c
+# TODO: Remove the "c" once the avert repo has a real new version that includes the task changes of v0.3.5c
 RUN THIS_PATH=$(poetry env info -p) && mv ./a-vert/lm-eval_tasks/* $THIS_PATH/lib/python3.11/site-packages/lm_eval/tasks/
